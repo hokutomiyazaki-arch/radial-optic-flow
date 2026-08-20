@@ -1,4 +1,4 @@
-const CACHE_NAME = 'okn-concentric-v1';
+const CACHE_NAME = 'okn-concentric-v2';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
