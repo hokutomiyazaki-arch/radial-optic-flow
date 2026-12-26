@@ -1,87 +1,22 @@
-const CACHE_NAME = 'okn-concentric-v2';
-const ASSETS_TO_CACHE = [
-    './',
-    './index.html',
-    './manifest.json',
-    './FNT512.png',
-    './FNT512-transparent.png'
-];
-
-// インストール時にキャッシュ
-self.addEventListener('install', (event) => {
-    event.waitUntil(
-        caches.open(CACHE_NAME)
-            .then((cache) => {
-                console.log('Caching app assets');
-                return cache.addAll(ASSETS_TO_CACHE);
-            })
-            .then(() => {
-                self.skipWaiting();
-            })
-    );
-});
-
-// アクティベート時に古いキャッシュを削除
-self.addEventListener('activate', (event) => {
-    event.waitUntil(
-        caches.keys().then((cacheNames) => {
-            return Promise.all(
-                cacheNames.map((cacheName) => {
-                    if (cacheName !== CACHE_NAME) {
-                        console.log('Deleting old cache:', cacheName);
-                        return caches.delete(cacheName);
-                    }
-                })
-            );
-        }).then(() => {
-            self.clients.claim();
-        })
-    );
-});
-
-// フェッチ時にキャッシュを優先、なければネットワーク
-self.addEventListener('fetch', (event) => {
-    event.respondWith(
-        caches.match(event.request)
-            .then((response) => {
-                if (response) {
-                    return response;
-                }
-                return fetch(event.request)
-                    .then((response) => {
-                        // 有効なレスポンスの場合のみキャッシュ
-                        if (!response || response.status !== 200 || response.type !== 'basic') {
-                            return response;
-                        }
-                        const responseToCache = response.clone();
-                        caches.open(CACHE_NAME)
-                            .then((cache) => {
-                                cache.put(event.request, responseToCache);
-                            });
-                        return response;
-                    })
-                    .catch(() => {
-                        // オフライン時のフォールバック
-                        return caches.match('./index.html');
-                    });
-            })
-    );
-});
-
-// バックグラウンド同期（将来の拡張用）
-self.addEventListener('sync', (event) => {
-    if (event.tag === 'sync-data') {
-        console.log('Background sync triggered');
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const scope = self.registration.scope;
+    const escaped = scope.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const KEY_RE = new RegExp('^' + escaped + '[abcdefghjkmnpqrstuvwxyz23456789]{6}/');
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        if (request.url.startsWith(scope) && !KEY_RE.test(request.url)) await cache.delete(request);
+      }
+      if ((await cache.keys()).length === 0) await caches.delete(name);
     }
-});
-
-// プッシュ通知（将来の拡張用）
-self.addEventListener('push', (event) => {
-    if (event.data) {
-        const data = event.data.json();
-        self.registration.showNotification(data.title, {
-            body: data.body,
-            icon: './FNT512.png'
-        });
+    await self.registration.unregister();
+    for (const client of await clients.matchAll({type: 'window', includeUncontrolled: true})) {
+      // 自分が操っていない画面の navigate は失敗する（その画面は次に開いたとき行き止まりになる）
+      if (client.url.startsWith(scope) && !KEY_RE.test(client.url)) {
+        try { await client.navigate(client.url); } catch (e) {}
+      }
     }
+  })());
 });
